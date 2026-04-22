@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARDA SPORTS</title>
+  <link rel="icon" type="image/jpeg" href="A_professional,_minimalist,_202604221825.jpeg">
+  
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;700;900&display=swap" rel="stylesheet">
+  
+  <!-- HLS.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  
+  <!-- MQTT.js (Sunucusuz canlı sohbet için güvenilir public broker altyapısı) -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  
+  <style>
+    /* Gradient Animasyonu */
+    @keyframes gradientBG {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', sans-serif;
+    }
+
+    body {
+      background: linear-gradient(-45deg, #000000, #0d2752, #183b7a, #031026, #000000);
+      background-size: 300% 300%;
+      animation: gradientBG 12s ease infinite;
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 40px 20px;
+    }
+
+    .page-wrapper {
+      width: 100%;
+      max-width: 1300px;
+      display: flex;
+      flex-direction: column;
+      gap: 30px;
+    }
+
+    /* ANA DÜZEN: Sol Oynatıcı, Sağ Sohbet */
+    .main-layout {
+      display: flex;
+      gap: 30px;
+      align-items: stretch; /* Her iki sütunun boyunu eşitler */
+    }
+
+    /* Sol Sütun (Kontroller ve Oynatıcı) */
+    .left-column {
+      flex: 1; /* Kalan tüm genişliği alır */
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0; /* Flexbox taşmasını önler */
+    }
+
+    /* Sağ Sütun (Sohbet) */
+    .right-column {
+      width: 340px; /* Sohbetin sabit genişliği */
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Üst Kontrol Paneli (Açılır Menüler) */
+    .controls-row {
+      display: flex;
+      gap: 20px;
+      width: 100%;
+    }
+
+    .control-group {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    label {
+      font-size: 14px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.9);
+      padding-left: 4px;
+    }
+
+    select {
+      width: 100%;
+      padding: 14px 16px;
+      background-color: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      color: white;
+      font-size: 16px;
+      font-weight: 400;
+      appearance: none;
+      outline: none;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background-image: url('data:image/svg+xml;utf8,<svg fill="white" height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M7 10l5 5 5-5z"/><path d="M0 0h24v24H0z" fill="none"/></svg>');
+      background-repeat: no-repeat;
+      background-position-x: calc(100% - 12px);
+      background-position-y: 50%;
+    }
+
+    select:hover, select:focus {
+      background-color: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+
+    select option {
+      background-color: #0d2752;
+      color: white;
+    }
+
+    /* Oynatıcı Kısmı */
+    .player-section {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000000;
+      border-radius: 8px;
+      outline: none;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Sohbet Tasarımı */
+    .chat-container {
+      flex: 1;
+      background: rgba(6, 15, 30, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .chat-header {
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.5);
+      font-weight: 700;
+      text-align: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 15px;
+      letter-spacing: 0.5px;
+    }
+
+    .chat-messages {
+      flex: 1;
+      height: 0; /* Flexbox'ın doğru kaydırma yapması için şart */
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Scrollbar Tasarımı */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.4); }
+
+    .chat-msg {
+      font-size: 14px;
+      line-height: 1.5;
+      word-break: break-word;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .chat-msg strong {
+      color: #38bdf8; /* İsim rengi (Açık mavi) */
+    }
+
+    .chat-msg span {
+      color: #f1f5f9;
+    }
+
+    .chat-msg.system-msg span {
+      color: #94a3b8;
+      font-size: 13px;
+      font-style: italic;
+    }
+
+    .chat-input-area {
+      display: flex;
+      padding: 12px;
+      background: rgba(0, 0, 0, 0.4);
+      border-top: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .chat-input-area input {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px 0 0 6px;
+      background: rgba(255, 255, 255, 0.05);
+      color: white;
+      outline: none;
+      font-size: 14px;
+      transition: border-color 0.2s;
+    }
+
+    .chat-input-area input:focus {
+      border-color: #38bdf8;
+    }
+
+    .chat-input-area button {
+      padding: 0 18px;
+      background: #0ea5e9;
+      border: none;
+      border-radius: 0 6px 6px 0;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s;
+      font-size: 14px;
+    }
+
+    .chat-input-area button:hover {
+      background: #0284c7;
+    }
+
+    /* Alt Kısım Yazıları */
+    .brand-footer {
+      text-align: center;
+      margin-top: 10px;
+    }
+
+    .brand-text {
+      font-size: 46px;
+      font-weight: 900;
+      color: #ffffff;
+      letter-spacing: 2px;
+      margin-bottom: 8px;
+    }
+
+    .sub-text {
+      font-size: 16px;
+      font-weight: 300;
+      color: rgba(255, 255, 255, 0.85);
+      line-height: 1.5;
+    }
+
+    .contact-link {
+      display: inline-block;
+      margin-top: 12px;
+      font-size: 15px;
+      font-weight: 400;
+      color: #38bdf8;
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .contact-link:hover {
+      color: #0ea5e9;
+      text-decoration: underline;
+    }
+
+    /* Mobil Uyumluluk */
+    @media (max-width: 950px) {
+      body {
+        padding: 20px;
+        align-items: flex-start;
+      }
+      .main-layout {
+        flex-direction: column;
+      }
+      .right-column {
+        width: 100%;
+        height: 450px; /* Mobilde sohbet için sabit yükseklik */
+      }
+      .controls-row {
+        flex-direction: column;
+        gap: 16px;
+      }
+      .brand-text {
+        font-size: 34px;
+      }
+      .sub-text {
+        font-size: 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="page-wrapper">
+    
+    <div class="main-layout">
+      <!-- SOL TARAF: Kontroller ve Video -->
+      <div class="left-column">
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="categorySelect">Kategori Seç</label>
+            <select id="categorySelect">
+              <!-- JS ile doldurulacak -->
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="channelSelect">Kanalı Seç</label>
+            <select id="channelSelect" disabled>
+              <option value="" disabled selected>Önce kategori seçin</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="player-section">
+          <video id="videoPlayer" controls playsinline></video>
+        </div>
+      </div>
+
+      <!-- SAĞ TARAF: Canlı Sohbet -->
+      <div class="right-column">
+        <div class="chat-container">
+          <div class="chat-header">🔴 CANLI SOHBET</div>
+          <div class="chat-messages" id="chatMessages">
+            <!-- Mesajlar buraya gelecek -->
+          </div>
+          <div class="chat-input-area">
+            <input type="text" id="chatInput" placeholder="Mesajınızı yazın..." autocomplete="off" maxlength="150">
+            <button id="sendBtn">Gönder</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ALT KISIM: Marka Yazıları -->
+    <div class="brand-footer">
+      <div class="brand-text">ARDA SPORTS</div>
+      <div class="sub-text">7/24 ve 4K kalitede hiçbir donma, kasma sorunu yaşamadan canlı yayın izleme keyfi.</div>
+      <a href="https://t.me/hatresofficial" target="_blank" class="contact-link">İletişim için tıklayınız</a>
+    </div>
+
+  </div>
+
+  <script>
+    // ----------------------------------------------------
+    // 1. OYNATICI VE KANAL YÖNETİMİ
+    // ----------------------------------------------------
+    const channels = [
+      { id: 1,  category: "beIN SPORTS",   name: "beIN SPORTS 1",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/214051.m3u8" },
+      { id: 2,  category: "beIN SPORTS",   name: "beIN SPORTS 2",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/148075.m3u8" },
+      { id: 3,  category: "beIN SPORTS",   name: "beIN SPORTS 3",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/63479.m3u8" },
+      { id: 4,  category: "beIN SPORTS",   name: "beIN SPORTS 4",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/46669.m3u8" },
+      { id: 5,  category: "beIN SPORTS",   name: "beIN SPORTS 5",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/107904.m3u8" },
+      { id: 6,  category: "beIN SPORTS",   name: "beIN SPORTS HABER",url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/155847.m3u8" },
+      { id: 7,  category: "beIN SPORTS",   name: "beIN SPORTS MAX 1",url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/10065.m3u8" },
+      { id: 8,  category: "beIN SPORTS",   name: "beIN SPORTS MAX 2",url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/158878.m3u8" },
+      { id: 9,  category: "S SPORT",       name: "S SPORT 1",        url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/13736.m3u8" },
+      { id: 10, category: "S SPORT",       name: "S SPORT 2",        url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/197162.m3u8" },
+      { id: 11, category: "Smart Spor",    name: "Smart Spor 1",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/44902.m3u8" },
+      { id: 12, category: "Smart Spor",    name: "Smart Spor 2",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/159350.m3u8" },
+      { id: 13, category: "Tivibu Spor",   name: "Tivibu Spor",      url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/86876.m3u8" },
+      { id: 14, category: "Tivibu Spor",   name: "Tivibu Spor 1",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/90373.m3u8" },
+      { id: 15, category: "Tivibu Spor",   name: "Tivibu Spor 2",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/44717.m3u8" },
+      { id: 16, category: "Tivibu Spor",   name: "Tivibu Spor 3",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/37476.m3u8" },
+      { id: 17, category: "Tivibu Spor",   name: "Tivibu Spor 4",    url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/70739.m3u8" },
+      { id: 18, category: "tabii Spor",    name: "tabii Spor",       url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208882.m3u8" },
+      { id: 19, category: "tabii Spor",    name: "tabii Spor 1",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208873.m3u8" },
+      { id: 20, category: "tabii Spor",    name: "tabii Spor 2",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208874.m3u8" },
+      { id: 21, category: "tabii Spor",    name: "tabii Spor 3",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208875.m3u8" },
+      { id: 22, category: "tabii Spor",    name: "tabii Spor 4",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208876.m3u8" },
+      { id: 23, category: "tabii Spor",    name: "tabii Spor 5",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208877.m3u8" },
+      { id: 24, category: "tabii Spor",    name: "tabii Spor 6",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208878.m3u8" },
+      { id: 25, category: "tabii Spor",    name: "tabii Spor 7",     url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/208879.m3u8" },
+      { id: 26, category: "A Spor",        name: "A SPOR",           url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/154011.m3u8" },
+      { id: 27, category: "TRT SPOR",      name: "TRT SPOR",         url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/162216.m3u8" },
+      { id: 28, category: "TRT SPOR",      name: "TRT SPOR YILDIZ",  url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/161120.m3u8" },
+      { id: 29, category: "TRT",           name: "TRT 1",            url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/8705.m3u8" },
+      { id: 30, category: "TRT",           name: "TRT Avaz",         url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/96317.m3u8" },
+      { id: 31, category: "Eurosport",     name: "Eurosport 1",      url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/145527.m3u8" },
+      { id: 32, category: "Eurosport",     name: "Eurosport 2",      url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/39047.m3u8" },
+      { id: 33, category: "NBA TV",        name: "NBA TV",           url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/44520.m3u8" },
+      { id: 34, category: "Genel",         name: "ATV",              url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/96898.m3u8" },
+      { id: 35, category: "Genel",         name: "ATV 2",            url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/168471.m3u8" },
+      { id: 36, category: "Genel",         name: "TV8",              url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/104257.m3u8" },
+      { id: 37, category: "Genel",         name: "TV8,5",            url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/120893.m3u8" },
+      { id: 38, category: "Genel",         name: "BEYAZ TV",         url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/18453.m3u8" },
+      { id: 39, category: "Genel",         name: "HT SPOR",          url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/146100.m3u8" },
+      { id: 40, category: "Genel",         name: "SIFIR TV",         url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/217053.m3u8" },
+      { id: 41, category: "Genel",         name: "SPORTS TV",        url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/80505.m3u8" },
+      { id: 42, category: "Genel",         name: "EKOL SPORTS",      url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/197063.m3u8" },
+      { id: 43, category: "Genel",         name: "FB TV",            url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/86393.m3u8" },
+      { id: 44, category: "Genel",         name: "TAY TV",           url: "http://nrvmobil.com:2095/live/Ahmet.d/tE1CbJF9BS/80939.m3u8" },
+    ];
+
+    const categorySelect = document.getElementById('categorySelect');
+    const channelSelect = document.getElementById('channelSelect');
+    const videoPlayer = document.getElementById('videoPlayer');
+    let hlsInstance = null;
+
+    const categories = {};
+    channels.forEach(ch => {
+      if (!categories[ch.category]) categories[ch.category] = [];
+      categories[ch.category].push(ch);
+    });
+    const categoryNames = Object.keys(categories);
+
+    function initPlayer() {
+      categorySelect.innerHTML = '<option value="" disabled selected>Kategori Seçiniz...</option>';
+      categoryNames.forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        categorySelect.appendChild(opt);
+      });
+      if (categoryNames.length > 0) {
+        categorySelect.value = categoryNames[0];
+        updateChannels(categoryNames[0]);
+      }
+    }
+
+    function updateChannels(cat) {
+      channelSelect.disabled = false;
+      channelSelect.innerHTML = '<option value="" disabled selected>Kanal Seçiniz...</option>';
+      const list = categories[cat] || [];
+      list.forEach(ch => {
+        const opt = document.createElement('option');
+        opt.value = ch.id;
+        opt.textContent = ch.name;
+        channelSelect.appendChild(opt);
+      });
+    }
+
+    categorySelect.addEventListener('change', (e) => updateChannels(e.target.value));
+
+    channelSelect.addEventListener('change', (e) => {
+      const channelId = parseInt(e.target.value);
+      const selectedChannel = channels.find(c => c.id === channelId);
+      if (selectedChannel) playChannel(selectedChannel);
+    });
+
+    function playChannel(channel) {
+      videoPlayer.muted = false;
+      if (Hls.isSupported()) {
+        if (hlsInstance) hlsInstance.destroy();
+        hlsInstance = new Hls({ maxLoadingDelay: 4, minAutoBitrate: 0 });
+        hlsInstance.loadSource(channel.url);
+        hlsInstance.attachMedia(videoPlayer);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          videoPlayer.play().catch(err => console.log("Oynatma engellendi:", err));
+        });
+      } else if (videoPlayer.canPlayType('application/vnd.apple.mpegurl')) {
+        videoPlayer.src = channel.url;
+        videoPlayer.play().catch(err => console.log("Oynatma engellendi:", err));
+      }
+    }
+    
+    initPlayer();
+
+    // ----------------------------------------------------
+    // 2. CANLI SOHBET SİSTEMİ (SUNUCUSUZ, MQTT TABANLI)
+    // ----------------------------------------------------
+    const chatMessages = document.getElementById('chatMessages');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    // Rastgele anonim kullanıcı adı oluştur
+    const username = 'anonim' + Math.floor(1000 + Math.random() * 9000);
+    
+    // Herkesin bağlanacağı benzersiz sohbet odası kanalı
+    const chatTopic = 'ardasports_livechat_room_public';
+
+    // Güvenli (wss://) genel açık MQTT broker'a bağlan
+    const mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+
+    function appendMessage(user, text, isSystem = false) {
+      const msgDiv = document.createElement('div');
+      msgDiv.className = isSystem ? 'chat-msg system-msg' : 'chat-msg';
+      
+      if (isSystem) {
+        msgDiv.innerHTML = `<span>${text}</span>`;
+      } else {
+        msgDiv.innerHTML = `<strong>${user}:</strong> <span>${text}</span>`;
+      }
+      
+      chatMessages.appendChild(msgDiv);
+      // Yeni mesaj geldiğinde en alta kaydır
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    mqttClient.on('connect', () => {
+      mqttClient.subscribe(chatTopic);
+      appendMessage('Sistem', `Sohbete bağlandınız. Adınız: ${username}`, true);
+    });
+
+    mqttClient.on('message', (topic, message) => {
+      if (topic === chatTopic) {
+        try {
+          const data = JSON.parse(message.toString());
+          // Kendi mesajlarımızı ve başkalarının mesajlarını ekrana bas
+          appendMessage(data.user, data.text);
+        } catch(e) {
+          console.error("Mesaj ayrıştırma hatası", e);
+        }
+      }
+    });
+
+    function sendMessage() {
+      const text = chatInput.value.trim();
+      if (text.length > 0) {
+        const payload = JSON.stringify({ user: username, text: text });
+        mqttClient.publish(chatTopic, payload);
+        chatInput.value = '';
+      }
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    chatInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+  </script>
+</body>
+</html>
